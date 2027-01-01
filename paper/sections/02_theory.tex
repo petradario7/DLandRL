@@ -1,0 +1,225 @@
+% ======================================================================
+% Section II -- Course theory and RL foundations (SPEC.md, Section 5)
+% Needs in main.tex: amsmath, amssymb, cite. Bibliography: refs.bib.
+% "% slides:" comments give file and PDF page for the audit:
+%   2-1 = chaper2.1.pdf, 3-2 = chaper3-2026-2.pdf, 5-2 = chaper5-2026-2.pdf, ...
+% ======================================================================
+\section{Theoretical Foundations}
+\label{sec:theory}
+
+This section condenses the six course chapters~\cite{gao2026slides} into the results used later. Each result is stated with its limits, because the limits motivate the experiments. The lectures introduce reinforcement learning (RL) only in Chapter~1, so Section~\ref{sec:theory-rl} builds on the primary literature. General background follows~\cite{goodfellow2016deep,prince2023understanding}. Table~\ref{tab:theory-map} links each topic to a design decision.
+
+% ----------------------------------------------------------------------
+\subsection{Representations and Decisions}
+\label{sec:theory-intro}
+% slides: 1 p.3, 6, 9-13
+Deep learning (DL) learns \emph{representations}: a map $x \rightarrow h \rightarrow y$ in which successive layers build abstract features from simple ones. RL learns \emph{decisions}: an agent in state $S_t$ takes action $A_t$, receives reward $R_{t+1}$, and is never told the correct action. The course summarizes their combination as \emph{Perception--Learning--Decision}, and names modulation recognition and wireless resource allocation among its applications. This paper instantiates both. A classifier perceives the radio environment, a policy allocates beams and power, and Study~3 connects the two.
+
+% ----------------------------------------------------------------------
+\subsection{Linear Algebra for Signals and Embeddings}
+\label{sec:theory-la}
+% slides: 2-2 p.3-11 (norms), p.24 (orthogonal matrices); 2-3 p.26-30 (determinant)
+\textbf{Norms and determinant.} The norm $\|\mathbf{x}\|_2^2=\mathbf{x}^{\top}\mathbf{x}$ measures the energy of an IQ frame. Orthogonal matrices preserve it, since $\|Q\mathbf{x}\|_2=\|\mathbf{x}\|_2$, and satisfy $|\det Q|=1$, so they also preserve volume. Doppler acts on a sampled frame as
+\begin{equation}
+  y[n]=x[n]\,e^{j\varphi[n]},\quad
+  \varphi[n]=\varphi_0+2\pi f_d t_n+\pi \dot f_d t_n^2,
+  \label{eq:doppler-rot}
+\end{equation}
+with $t_n=n/f_s$, where $f_d$ and $\dot f_d$ are the residual offset and rate after ephemeris-based pre-compensation. On stacked $(I,Q)$ pairs this is a block-diagonal rotation with unit determinant. Doppler alone therefore destroys neither energy nor information. The difficulty is that $f_d$ and $\dot f_d$ are unknown, so the classifier must become insensitive to a family of rotations.
+
+% slides: 2-2 p.44-53 (SVD); 2-3 p.8-16 (pseudoinverse, ridge limit)
+\textbf{SVD and pseudoinverse.} Every real matrix factorizes as $A=UDV^{\top}$, with orthogonal $U,V$ and nonnegative singular values. The Moore--Penrose pseudoinverse $A^{+}=VD^{+}U^{\top}$ returns the minimum-norm least-squares solution. It is also the limit of ridge regression,
+\begin{equation}
+  A^{+}=\lim_{\alpha\to0^{+}}\left(A^{\top}A+\alpha I\right)^{-1}A^{\top}.
+  \label{eq:ridge-limit}
+\end{equation}
+A finite $\alpha$ trades bias for stability along directions with small singular values. Ridge regression of this form can serve as the linear readout of the random-filter baseline in Study~1.
+
+% slides: 2-3 p.18-24 (trace), p.32-47 (PCA); 3-3 p.29-35 (PCA, limits)
+\textbf{Trace and PCA.} The identity $\|W\|_F^2=\operatorname{Tr}(W^{\top}W)$ expresses weight decay as a trace and also yields principal component analysis (PCA). Let $X\in\mathbb{R}^{m\times n}$ hold centered examples in its rows, and let $D\in\mathbb{R}^{n\times l}$ satisfy $D^{\top}D=I_l$. The optimal code is $\mathbf{c}=D^{\top}\mathbf{x}$. Expanding the reconstruction error and using the cyclic property gives
+\begin{equation}
+  \left\|X-XDD^{\top}\right\|_F^2
+  =\operatorname{Tr}(X^{\top}X)-\operatorname{Tr}(D^{\top}X^{\top}XD).
+  \label{eq:pca}
+\end{equation}
+Minimum reconstruction error is thus equivalent to maximum projected variance. The solution collects the $l$ leading eigenvectors of $X^{\top}X$, which are the leading right singular vectors of $X$. We use $l=2$ to display penultimate-layer embeddings. PCA is linear and ignores labels, and directions of large variance need not be discriminative. Overlap in a PCA plot is therefore not evidence that the classes are inseparable in the full feature space.
+
+% ----------------------------------------------------------------------
+\subsection{Generalization and Statistical Estimation}
+\label{sec:theory-ml}
+% slides: 3-1 p.20-28 (gap, capacity), p.30 (Bayes error), p.46-49 (splits)
+\textbf{Capacity and distribution shift.} A model underfits when its training error is high, and overfits when the gap between test and training error is large. In the classical picture, test error is U-shaped in capacity and bounded below by the Bayes error. At low SNR, noise makes that bound strictly positive for every classifier. These arguments assume that training and test data are independent and identically distributed. Our out-of-distribution (OOD) Doppler and traffic tests violate this assumption on purpose: they measure robustness, which in-distribution accuracy cannot certify. Hyperparameters are selected on validation data only, and the test sets remain untouched until the final evaluation.
+
+% slides: 3-1 p.32 (scaling laws), p.33, 37-38 (No Free Lunch)
+\textbf{No free lunch and scaling.} Averaged over all possible problems, no learning algorithm is better than any other~\cite{wolpert1996lack}. Performance comes from an \emph{inductive bias} that matches the task, and Study~1 is a comparison of such biases under a similar parameter budget. Empirical scaling laws relate loss to model size, data, and compute through power laws~\cite{kaplan2020scaling}, and show that model and data should grow together~\cite{hoffmann2022training}. They were measured on language models far larger than ours. We take from them only the qualitative lesson that onboard limits on size raise the value of a suitable bias.
+
+% slides: 3-1 p.57-66; 3-2 p.7-16 (bias, variance, SE, CI)
+\textbf{Bias, variance, and confidence.} For an estimator $\hat\theta$ of a scalar $\theta$,
+\begin{equation}
+  \mathbb{E}\big[(\hat\theta-\theta)^2\big]
+  =\operatorname{Bias}(\hat\theta)^2+\operatorname{Var}(\hat\theta).
+  \label{eq:biasvar}
+\end{equation}
+A small bias is worthwhile if it removes more variance, which is the rationale for regularization. The same theory governs how results are reported. The mean of $n$ independent runs has estimated standard error $s/\sqrt{n}$, where $s$ is the sample standard deviation with denominator $n-1$. An approximate 95\% interval is
+\begin{equation}
+  \hat\mu\pm c\,s/\sqrt{n},
+  \label{eq:ci}
+\end{equation}
+where $c=1.96$ for large samples. Study~2 uses $n=5$ seeds and therefore the Student-$t$ value $c=2.776$; the normal value would make the interval about 30\% too narrow. This matters because deep RL results vary strongly between seeds~\cite{henderson2018deep}. Study~1 uses three seeds and reports mean $\pm$ standard deviation, which describes spread and is not a confidence interval.
+
+% slides: 3-2 p.22-31 (MLE, KL, CE), p.49-51 (MAP); 3-1 p.34-35 (weight decay)
+\textbf{From likelihood to loss.} Maximum likelihood estimation (MLE) selects the parameters under which the data are most probable. With the empirical distribution $\hat p$,
+\begin{equation}
+  \theta_{\mathrm{ML}}
+  =\arg\min_{\theta}\mathbb{E}_{\hat p}[-\log p_{\theta}(y|x)]
+  =\arg\min_{\theta}D_{\mathrm{KL}}(\hat p\,\|\,p_{\theta}),
+  \label{eq:mle}
+\end{equation}
+because the entropy of $\hat p$ does not depend on $\theta$. Minimizing cross-entropy thus minimizes the \emph{forward} KL divergence. Maximum a posteriori (MAP) estimation adds a log-prior. For $\theta\sim\mathcal{N}(0,\alpha^{-1}I)$,
+\begin{equation}
+  \theta_{\mathrm{MAP}}
+  =\arg\min_{\theta}\Big[-\log p(\mathcal{D}|\theta)+\tfrac{\alpha}{2}\|\theta\|_2^2\Big],
+  \label{eq:map}
+\end{equation}
+so an $L_2$ penalty encodes a preference for small weights. MAP remains a point estimate and, unlike full Bayesian inference, carries no parameter uncertainty. The equivalence also concerns a penalty \emph{inside the loss}. AdamW applies the decay directly to the weights, outside the adaptive gradient scaling~\cite{loshchilov2019decoupled}. Our weight-decay ablation is thus motivated by~\eqref{eq:map} but is not an exact MAP estimate.
+
+% slides: 3-3 p.43-50 (SGD)
+\textbf{Stochastic gradients.} Computing the full gradient costs $O(m)$ per update. Stochastic gradient descent (SGD) replaces it with the average over a minibatch $\mathcal{B}$,
+\begin{equation}
+  \theta\leftarrow\theta-\epsilon\,\frac{1}{|\mathcal{B}|}\sum_{i\in\mathcal{B}}\nabla_{\theta}L\big(x^{(i)},y^{(i)},\theta\big),
+  \label{eq:sgd}
+\end{equation}
+which is unbiased under uniform sampling and has a cost per update independent of $m$.
+
+% ----------------------------------------------------------------------
+\subsection{Deep Feedforward Networks}
+\label{sec:theory-dnn}
+% slides: 4-1 p.5-10 (XOR, nonlinearity); 4-2 p.4-10 (UAT, depth), p.11 (skip)
+\textbf{Nonlinearity and depth.} A composition of linear layers is linear and cannot represent even XOR. With a nonlinear activation, one sufficiently wide hidden layer approximates a very broad class of functions. This is a statement about representation: it guarantees neither that training finds the function nor that the result generalizes. Depth helps because some functions that need exponentially many units in a shallow network are compact when composed. Depth also encodes a prior for hierarchical structure.
+
+% slides: 4-1 p.16-18, 22, 25-27 (softmax, CE, saturation); 4-2 p.32 (gradient)
+\textbf{Output units and losses.} The output layer parameterizes a conditional distribution, and MLE then fixes the loss. For $K$ classes with logits $\mathbf{z}$,
+\begin{equation}
+  \hat p_k=\frac{e^{z_k}}{\sum_{j}e^{z_j}},\quad
+  L=-\log\hat p_{y},\quad
+  \frac{\partial L}{\partial z_k}=\hat p_k-\mathbf{1}[k=y].
+  \label{eq:softmax}
+\end{equation}
+The logarithm cancels the exponential, so a confidently wrong prediction still receives a large gradient. With squared error, the softmax would saturate and learning would stall. A softmax output sums to one, but it is not automatically a trustworthy probability: modern networks are often overconfident, and temperature scaling on validation data is a simple correction~\cite{guo2017calibration}. Such a correction holds for the validation distribution and is not guaranteed under OOD Doppler. This is decisive for Study~3, where the softmax vector becomes an input to the controller.
+
+% slides: 4-1 p.36-42 (ReLU, saturation), p.46-47 (Swish/SiLU)
+\textbf{Hidden units.} ReLU, $\max(0,z)$, has unit slope when active but zero gradient when inactive. SiLU, $z\,\sigma(z)$~\cite{elfwing2018sigmoid}, is the $\beta=1$ case of Swish, $z\,\sigma(\beta z)$~\cite{ramachandran2017searching}. It is smooth and non-monotonic, and generally passes a gradient for negative inputs, at a higher computational cost. Its benefit is not universal, hence the ablation.
+
+% slides: 4-2 p.15-16, 19-23, 27-31 (backprop, reverse mode)
+\textbf{Backpropagation.} For $\mathbf{a}^{(k)}=W^{(k)}\mathbf{h}^{(k-1)}+\mathbf{b}^{(k)}$ and $\mathbf{h}^{(k)}=f(\mathbf{a}^{(k)})$, let $\mathbf{g}^{(k)}=\nabla_{\mathbf{a}^{(k)}}J$. Omitting the regularizer,
+\begin{align}
+  \mathbf{g}^{(k)}&=\big(W^{(k+1)\top}\mathbf{g}^{(k+1)}\big)\odot f'(\mathbf{a}^{(k)}),
+  \label{eq:bp1}\\
+  \nabla_{W^{(k)}}J&=\mathbf{g}^{(k)}\mathbf{h}^{(k-1)\top}.
+  \label{eq:bp2}
+\end{align}
+This is reverse-mode automatic differentiation: one backward sweep gives the gradient of a scalar loss with respect to all parameters, at a cost of the same order as the forward pass. The price is memory for the stored activations. Backpropagation only computes gradients; the optimizer does the learning.
+
+% ----------------------------------------------------------------------
+\subsection{Convolutional Networks for RF Signals}
+\label{sec:theory-cnn}
+% slides: 5-1 p.24-33 (sparsity, sharing), p.60-67 (infinitely strong prior)
+\textbf{Convolution as a prior.} A convolutional layer connects each output to $k$ nearby inputs and reuses one kernel at all positions. Compared with a dense layer with $m$ inputs and $n$ outputs, the parameters fall from $mn$ to $k$ per kernel, and the operations from $O(mn)$ to $O(kn)$. Equivalently, it is a dense layer with an \emph{infinitely strong prior}: zero probability is assigned to weights that are nonlocal or differ across positions. Such a prior lowers variance when it is correct and causes underfitting when it is wrong.
+
+% slides: 5-1 p.36-38 (equivariance vs invariance), p.49, 55 (pooling); 5-2 p.16-20 (RF)
+\textbf{Equivariance and invariance.} Convolution commutes with translation, $K*(T_{\Delta}x)=T_{\Delta}(K*x)$: a shifted input gives a shifted feature map. This is \emph{equivariance}. \emph{Invariance}, $f(T_{\Delta}x)\approx f(x)$, is what a classifier needs, and it requires pooling. The axis of convolution determines which shifts are covered. A one-dimensional CNN on raw IQ, $X\in\mathbb{R}^{2\times N}$, filters the two channels jointly,
+\begin{equation}
+  z_m[n]=\sum_{\tau}\big(K_{m,I,\tau}I[n{+}\tau]+K_{m,Q,\tau}Q[n{+}\tau]\big)+b_m,
+  \label{eq:iqconv}
+\end{equation}
+and is equivariant to time shifts, but not to the rotation in~\eqref{eq:doppler-rot}.
+
+% slides: 5-2 p.7-8, 14 (frequency equivariance), p.18 (power vs complex STFT)
+\textbf{What the STFT offers.} Let $S_x[m,k]$ be the short-time Fourier transform (STFT) with window length $L$ and hop $H$, with phase referenced to the start of each window. A constant offset of $\Delta$ whole bins gives
+\begin{equation}
+  S_y[m,k]=e^{j2\pi\Delta mH/L}\,S_x[m,k-\Delta].
+  \label{eq:stft-shift}
+\end{equation}
+Three consequences follow. First, the power spectrogram $|S|^2$ is translated exactly along frequency, so a 2D-CNN is equivariant to such an offset, up to edge effects. Second, the complex STFT is translated \emph{and} multiplied by a phase that advances from frame to frame. Its real and imaginary parts are therefore not simply shifted, and the network must learn to tolerate the rotation. Third, a Doppler rate shears the time--frequency pattern, and a fractional offset redistributes energy between bins. Neither is a pure translation. The power representation has the cleaner symmetry but discards the phase of each coefficient, which carries information that separates phase-shift-keyed constellations. The complex representation retains phase but has the weaker symmetry. Theory alone does not decide which effect dominates, so Study~1 treats the comparison as an open question.
+
+% slides: 5-2 p.25-28 (separable), p.33-35, 40 (random features)
+\textbf{Efficient and random features.} A $d$-dimensional kernel of width $w$ is spatially separable if it is an outer product of $d$ vectors, which lowers the cost per output from $O(w^d)$ to $O(wd)$. In two dimensions, a $w\times w$ kernel becomes $w\times1$ followed by $1\times w$, so $w^2$ multiplications become $2w$ per channel pair. Since $w^2=2w$ at $w=2$, the gain grows only with larger kernels. Separability means that the kernel matrix has rank one. Not every kernel satisfies this, so imposing it reduces capacity as well as cost. It differs from depthwise separability, which factorizes space and channels. At the other extreme, random convolution followed by pooling is already frequency selective and translation invariant~\cite{saxe2011random}. Training only a linear readout on frozen random filters, a convex problem, therefore measures how much accuracy comes from architecture and how much from learned features.
+
+% ----------------------------------------------------------------------
+\subsection{Attention and Transformers}
+\label{sec:theory-tf}
+% slides: 6-1 p.12-19 (QKV), p.29-32 (scaling, heads)
+\textbf{Scaled dot-product attention.} Given $N$ tokens as the columns of $X\in\mathbb{R}^{D\times N}$, learned affine maps produce queries $Q$, keys $K$, and values $V$, and
+\begin{equation}
+  \operatorname{Sa}[X]=V\,\operatorname{Softmax}\!\left(\frac{K^{\top}Q}{\sqrt{D_q}}\right),
+  \label{eq:attention}
+\end{equation}
+with the softmax applied to each column~\cite{vaswani2017attention}. Queries and keys decide where to look, and values determine what is transferred. Without the factor $1/\sqrt{D_q}$, large dot products saturate the softmax and its gradients vanish. Multi-head attention runs $H_a$ such maps in parallel, each of dimension about $D/H_a$, and mixes their concatenated outputs linearly. Unlike a convolution, whose weights are fixed after training, attention computes its weights from the input and connects any two tokens in one layer. The cost is quadratic in $N$, which motivates a convolutional stem that shortens the sequence first.
+
+% slides: 6-1 p.25-28 (position), p.36-41 (layer, residual, LayerNorm)
+\textbf{Position and normalization.} Self-attention is permutation equivariant and hence blind to order. Since a Doppler rate is precisely an ordered change over time, positional encoding is essential here. A Transformer layer alternates attention, which mixes tokens, with a token-wise MLP, and wraps both in residual connections and normalization. BatchNorm~\cite{ioffe2015batch} uses statistics across the batch, whereas LayerNorm~\cite{ba2016layer} normalizes each token over its own features. LayerNorm therefore behaves identically in training and in single-frame onboard inference.
+
+% slides: 6-2 p.10, 13-18, 25-28, 34, 40-41 (model families)
+\textbf{Three model families.} Encoders such as BERT~\cite{devlin2019bert} let every token attend to the whole sequence. Decoders such as GPT-3~\cite{brown2020language} mask future tokens and generate autoregressively. Encoder--decoder models connect the two by cross-attention, with queries from the decoder and keys and values from the encoder. Classifying a complete IQ frame involves no generation and no causal constraint, so an encoder with global average pooling is the appropriate choice.
+
+% ----------------------------------------------------------------------
+\begin{table*}[!t]
+\centering
+\caption{From Course Theory to Design Decisions (Slide Pages Refer to the PDF Files of~\cite{gao2026slides})}
+\label{tab:theory-map}
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}p{0.17\textwidth}p{0.19\textwidth}p{0.27\textwidth}p{0.29\textwidth}@{}}
+\hline
+\textbf{Concept} & \textbf{Lecture source} & \textbf{Design decision} & \textbf{Limit to keep in mind}\\
+\hline
+PCA, trace, SVD & Ch.~2-3, pp.~18--24, 31--47 & 2D view of learned embeddings & Linear and label-blind\\
+Ridge, pseudoinverse & Ch.~2-3, pp.~8--16 & Readout of the random-filter baseline & Regularization strength needs validation\\
+Capacity, i.i.d.\ assumption & Ch.~3-1, pp.~19--37 & Leak-free splits and separate OOD tests & ID accuracy does not certify robustness\\
+Standard error, 95\% interval & Ch.~3-2, pp.~12--13 & Multi-seed reporting & Student-$t$ needed for few seeds\\
+MAP and weight decay & Ch.~3-2, pp.~49--50 & Weight-decay ablation & Not exact for AdamW\\
+Softmax and cross-entropy & Ch.~4-1, pp.~22--27 & Classifier output and Study~3 belief & Needs calibration\\
+ReLU and SiLU & Ch.~4-1, pp.~36--37, 46--47 & Activation ablation & No universal winner\\
+Equivariance by axis & Ch.~5-2, pp.~7--8, 14--20 & Raw IQ, power STFT, and complex STFT inputs & Exact only for whole-bin shifts of $|S|^2$\\
+Separable kernels & Ch.~5-2, pp.~25--28 & Low-cost 2D-CNN & Rank-one constraint on kernels\\
+Random features & Ch.~5-2, pp.~33--35 & Frozen-filter baseline & Features do not adapt to the data\\
+Self-attention, encoder & Ch.~6-1, pp.~12--41 & Hybrid CNN--Transformer & Quadratic cost in sequence length\\
+RL interaction loop & Ch.~1, pp.~9--13 & Beam and power control & Algorithms from external literature\\
+\hline
+\end{tabular}
+\end{table*}
+
+% ----------------------------------------------------------------------
+\subsection{Reinforcement Learning Foundations}
+\label{sec:theory-rl}
+% slides: 1 p.10-12 (elements, function approximation); the rest is external literature
+\textbf{MDP and Bellman optimality.} A Markov decision process (MDP) is a tuple $(\mathcal{S},\mathcal{A},P,R,\gamma)$ of states, actions, transition kernel, reward, and discount $\gamma\in[0,1)$~\cite{sutton2018reinforcement}. A policy $\pi(a|s)$ seeks to maximize the expected return $\mathbb{E}_{\pi}[\sum_{t}\gamma^{t}R_{t+1}]$. The optimal action-value function satisfies
+\begin{equation}
+  q_{*}(s,a)=\mathbb{E}\big[R_{t+1}+\gamma\max_{a'}q_{*}(S_{t+1},a')\,\big|\,s,a\big].
+  \label{eq:bellman}
+\end{equation}
+The right-hand side is a $\gamma$-contraction in the maximum norm, so its fixed point is unique. Tabular Q-learning converges to it under suitable step sizes and sufficient exploration~\cite{watkins1992q}. With 23 continuous state variables a table is impossible, and neural approximation forfeits this guarantee. The discounted future also separates RL from our classical baselines: greedy and water-filling rules~\cite{cover2006elements} optimize the current slot, whereas a policy can accept a lower immediate rate to prevent a later buffer overflow.
+
+\textbf{DQN.} The deep Q-network~\cite{mnih2015human} fits $q_{\theta}$ by regression on bootstrapped targets,
+\begin{equation}
+  L(\theta)=\mathbb{E}_{\mathcal{D}}\Big[\big(r+\gamma\max_{a'}q_{\theta^{-}}(s',a')-q_{\theta}(s,a)\big)^2\Big].
+  \label{eq:dqn}
+\end{equation}
+Sampling from a replay buffer $\mathcal{D}$ weakens temporal correlation, and a slowly updated target network $\theta^{-}$ stabilizes the target. Two limits matter here. The maximum requires a finite action set, so beam subsets and power profiles must be enumerated. The same maximum also selects and evaluates the action, which biases values upward; Double DQN decouples the two steps~\cite{vanhasselt2016double}. We use the standard DQN of Stable-Baselines3~\cite{raffin2021stable}, which does not include this correction.
+
+\textbf{PPO.} Policy-gradient methods optimize $\pi_{\theta}$ directly and so handle continuous power allocation. With $\rho_t(\theta)=\pi_{\theta}(a_t|s_t)/\pi_{\theta_{\mathrm{old}}}(a_t|s_t)$, proximal policy optimization~\cite{schulman2017proximal} maximizes
+\begin{equation}
+  \mathbb{E}_t\Big[\min\big(\rho_t\hat A_t,\;
+  \operatorname{clip}(\rho_t,1-\varepsilon,1+\varepsilon)\hat A_t\big)\Big],
+  \label{eq:ppo}
+\end{equation}
+where $\hat A_t$ is an advantage estimate, typically computed by generalized advantage estimation~\cite{schulman2015high}. That estimator has a parameter that explicitly trades bias for variance, as in~\eqref{eq:biasvar}. Clipping removes the incentive for large policy changes but does not strictly bound them. PPO is on-policy: it discards data after a few epochs, which costs samples.
+
+\textbf{SAC.} Soft actor-critic~\cite{haarnoja2018soft} adds the policy entropy $\mathcal{H}$ to the objective,
+\begin{equation}
+  J(\pi)=\sum_{t}\mathbb{E}_{\pi}\big[r(s_t,a_t)+\alpha_{\mathcal{H}}\,\mathcal{H}(\pi(\cdot|s_t))\big],
+  \label{eq:sac}
+\end{equation}
+shown here without discounting. The temperature $\alpha_{\mathcal{H}}$ rewards exploration, and off-policy replay improves sample efficiency. The price is additional networks and sensitivity to reward scale.
+
+\textbf{Imperfect perception.} In Study~3 the interferer class is hidden, so the problem is partially observable. The theory of partially observable MDPs shows that the posterior over hidden states, the \emph{belief}, is a sufficient statistic for optimal control~\cite{kaelbling1998planning}. This justifies passing the controller a probability vector instead of its $\arg\max$, which discards the uncertainty. A single-frame softmax is only an approximation to that belief, because it ignores past observations and may be miscalibrated. Whether it improves on a hard decision is an empirical question, and it closes the loop from perception to decision.
