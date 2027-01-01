@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Large generated datasets & model checkpoints (keep lightweight JSON metrics & PDF figures!)
+data/
+*.npy
+*.pt
+*.pth
+*.ckpt
+*.h5
+*.hdf5
+*.zip
+results/checkpoints/
+
+# Keep small softmax cache if needed locally, ignore huge dumps
+*.pkl
+
+# LaTeX build artifacts
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.fdb_latexmk
+paper/*.fls
+paper/*.log
+paper/*.out
+paper/*.synctex.gz
+paper/*.toc
+paper/sections/*.aux
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
