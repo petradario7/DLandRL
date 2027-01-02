@@ -194,12 +194,12 @@ def make_study1_figures() -> None:
     ax.set_xticks(range(-10, 17, 4))
     ax.set_ylim(10, 102)
     ax.grid(True)
-    ax.legend(loc="lower right", frameon=True, framealpha=0.92, fontsize=6.7)
+    ax.legend(loc="upper left", frameon=True, framealpha=0.92, fontsize=6.6)
     fig.tight_layout()
     save_fig(fig, "fig02_study1_snr_curves.pdf")
 
     # Fig 3: OOD Residual Doppler Robustness (ID 4/10 dB mean vs OOD 3, 4, 5, 6 kHz)
-    fig, axes = plt.subplots(1, 2, figsize=(7.16, 2.55), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(7.16, 2.75), sharey=True)
     for ax, snr_str in zip(axes, ("4", "10")):
         for name, (label, color, marker, ls) in MODEL_STYLE.items():
             if name not in metrics:
@@ -212,14 +212,18 @@ def make_study1_figures() -> None:
             ys = [id_val] + [100.0 * ood_map[str(f)] for f in fds]
             ax.plot(xs, ys, label=label, color=color, marker=marker, linestyle=ls)
         ax.axvline(2.5, color="#333333", linestyle=":", linewidth=0.9)
-        ax.text(2.62, 16, "OOD boundary\n(2.5 kHz)", fontsize=6.8, color="#333333")
+        ax.text(2.60, 15, "OOD boundary\n(2.5 kHz)", fontsize=6.8, color="#333333")
         ax.set_xlabel(r"Residual Doppler $|f_{d,\mathrm{res}}|$ (kHz)")
         ax.set_title(f"Average SNR = {snr_str} dB")
-        ax.set_ylim(10, 102)
+        ax.set_ylim(8, 92)
         ax.grid(True)
     axes[0].set_ylabel("Classification Accuracy (%)")
-    axes[1].legend(loc="lower left", frameon=True, framealpha=0.92, fontsize=6.7)
-    fig.tight_layout()
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(
+        handles, labels, loc="upper center", bbox_to_anchor=(0.5, 1.07),
+        ncol=3, frameon=True, framealpha=0.95, fontsize=6.9,
+    )
+    fig.tight_layout(rect=[0, 0, 1, 0.90])
     save_fig(fig, "fig03_study1_ood_doppler.pdf")
 
     # Fig 4: Confusion Matrix (best ID model at 10 dB) + 2D PCA Embeddings
@@ -271,6 +275,14 @@ def make_study1_figures() -> None:
     # Fig 5: Pareto Frontier (Accuracy vs MACs) + Ablations & Calibration ECE
     fig, axes = plt.subplots(1, 2, figsize=(7.16, 2.65))
     ax = axes[0]
+    short_tags = {
+        "cnn1d_iq": ("1D-CNN", (-14, -12)),
+        "hybrid_cnn_transformer": ("Hybrid", (5, -2)),
+        "random_filters_ridge": ("Random", (5, 2)),
+        "cnn2d_complex_stft_sep": ("STFT-Sep", (5, 2)),
+        "cnn2d_power_stft": ("STFT-Pwr", (-42, 4)),
+        "cnn2d_complex_stft": ("STFT-Cplx", (-46, -11)),
+    }
     for name, (label, color, marker, _) in MODEL_STYLE.items():
         if name not in metrics:
             continue
@@ -278,15 +290,19 @@ def make_study1_figures() -> None:
         tot_macs_m = (d["macs"] + d.get("stft_macs", 0)) / 1e6
         acc = 100.0 * d["overall_acc_mean"]
         ax.scatter(tot_macs_m, acc, color=color, marker=marker, s=46, label=label, zorder=4)
+        tag, offset_pt = short_tags.get(name, (name, (4, 3)))
         ax.annotate(
-            label.split(" ")[0],
+            tag,
             (tot_macs_m, acc),
             textcoords="offset points",
-            xytext=(4, 3),
-            fontsize=6.6,
+            xytext=offset_pt,
+            fontsize=6.8,
+            fontweight="bold",
             color=color,
         )
     ax.set_xscale("log")
+    ax.set_xlim(9.5, 40)
+    ax.set_ylim(40, 60)
     ax.set_xlabel("Inference Cost (Million MACs / Frame, log)")
     ax.set_ylabel("Overall ID Accuracy (%)")
     ax.set_title("(a) Accuracy vs. Onboard Compute (SWaP)")
@@ -379,6 +395,7 @@ def make_study2_figures() -> None:
     ax.set_xticks(x)
     ax.set_xticklabels([lbl for _, lbl in scen_order], fontsize=7.5)
     ax.set_ylabel("Delivered Throughput (Mbps)")
+    ax.set_ylim(0, 320)
     ax.set_title("(a) ID & OOD Throughput (95% Student-$t$ CI, 5 Seeds)")
     ax.grid(True, axis="y")
     ax.legend(ncol=2, fontsize=6.4, frameon=True, framealpha=0.92, loc="upper right")

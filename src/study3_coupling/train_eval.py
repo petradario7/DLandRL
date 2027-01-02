@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import multiprocessing as mp
 import platform
 import sys
@@ -264,9 +265,14 @@ def main():
     for profile in ("nominal", "mild"):
         mw_results[profile] = {}
         eval_fes = frontends if profile == "nominal" else (frontends[0],)
+        oracle_cached = None
         for fe in eval_fes:
             mw_results[profile][fe] = {}
             for mode in OBS_MODES:
+                if mode == "oracle" and oracle_cached is not None:
+                    mw_results[profile][fe][mode] = oracle_cached
+                    print(f"[max_weight] profile={profile} fe={fe} mode={mode} (reused)", flush=True)
+                    continue
                 grids = [
                     eval_policy_grid(
                         lambda env, obs, m=mode: max_weight_cognitive(env, m),
@@ -280,8 +286,11 @@ def main():
                     )
                     for s in seeds
                 ]
-                mw_results[profile][fe][mode] = aggregate_grid(grids)
-        print(f"[max_weight] finished profile={profile}", flush=True)
+                agg = aggregate_grid(grids)
+                mw_results[profile][fe][mode] = agg
+                if mode == "oracle":
+                    oracle_cached = agg
+                print(f"[max_weight] profile={profile} fe={fe} mode={mode} done", flush=True)
 
     # 2. PPO controllers across both penalty profiles (nominal: all frontends; mild: sensitivity check)
     ckpt_dir = ROOT / "results" / "checkpoints" / ("study3_quick" if q else "study3")

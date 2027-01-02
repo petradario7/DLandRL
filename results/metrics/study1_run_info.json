@@ -1,0 +1,58 @@
+{
+  "mode": "full",
+  "config": {
+    "epochs": 30,
+    "patience": 8,
+    "batch_size": 256,
+    "lr": 0.002,
+    "ridge_iter": 500,
+    "snr_ref": "mean",
+    "sizes": {
+      "train": 400,
+      "val": 80,
+      "test_id": 120,
+      "test_ood": 100
+    }
+  },
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "ablation_seeds": [
+    0,
+    1,
+    2
+  ],
+  "models": [
+    "cnn1d_iq",
+    "cnn2d_power_stft",
+    "cnn2d_complex_stft",
+    "cnn2d_complex_stft_sep",
+    "hybrid_cnn_transformer",
+    "random_filters_ridge"
+  ],
+  "class_names": [
+    "BPSK",
+    "QPSK",
+    "8PSK",
+    "16APSK",
+    "32APSK",
+    "16QAM",
+    "64QAM",
+    "GMSK"
+  ],
+  "device": "Tesla T4",
+  "torch": "2.14.1+cu130",
+  "python": "3.13.18",
+  "data_generation_s": 19.889750449000076,
+  "epoch_s": {
+    "cnn1d_iq": 4.044961252066651,
+    "cnn2d_power_stft": 6.398939731260874,
+    "cnn2d_complex_stft": 6.911201870142861,
+    "cnn2d_complex_stft_sep": 10.349495946826051,
+    "hybrid_cnn_transformer": 3.3570877251304805,
+    "random_filters_ridge": null
+  },
+  "total_wall_s": 5405.265457859
+}

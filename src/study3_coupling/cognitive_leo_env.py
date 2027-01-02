@@ -171,6 +171,23 @@ class CognitiveLEOEnv(LEOBHPowerEnv):
         self.observation_space = gym.spaces.Box(
             0.0, 1.0, shape=(base_dim + 4 * self.cfg.n_cells,), dtype=np.float32
         )
+        # Precompute candidate power matrix (140, 7) for fast vectorized Max-Weight
+        cands = []
+        p_max = self.cfg.p_max_w
+        p_guard = self.guard_power_w
+        p_rem = (p_max - p_guard) / 2.0
+        for cells in BEAM_SUBSETS:
+            p = np.zeros(self.cfg.n_cells, dtype=np.float64)
+            p[cells] = p_max / len(cells)
+            cands.append(p)
+            if p_rem > 0:
+                for boost_idx in range(len(cells)):
+                    pb = np.zeros(self.cfg.n_cells, dtype=np.float64)
+                    for j, c in enumerate(cells):
+                        pb[c] = p_guard if j == boost_idx else p_rem
+                    cands.append(pb)
+        self._mw_cands = np.asarray(cands, dtype=np.float64)  # (140, 7)
+
         # Per-episode interferer trajectories (pre-sampled at reset so all policies see identical episodes)
         self._intf_class = np.full((self.cfg.n_slots + 1, self.cfg.n_cells), -1, dtype=np.int64)
         self._intf_probs = np.zeros((self.cfg.n_slots + 1, self.cfg.n_cells, 8), dtype=np.float32)
@@ -274,82 +291,54 @@ class CognitiveLEOEnv(LEOBHPowerEnv):
         return obs, float(reward), terminated, truncated, info
 
 
-# --- Interference-Aware Max-Weight References for Study 3 ---
-def _candidate_power_vectors(env: CognitiveLEOEnv):
-    """Equal-power (13.3 W x 3) plus protective high-power (guard_power on 1 cell + split rest)."""
-    p_max = env.cfg.p_max_w
-    p_guard = env.guard_power_w
-    p_rem = (p_max - p_guard) / 2.0
-    for cells in BEAM_SUBSETS:
-        p = np.zeros(env.cfg.n_cells)
-        p[cells] = p_max / len(cells)
-        yield p
-        # Also allow boosting one beam in the subset to guard_power_w
-        if p_rem > 0:
-            for boost_idx in range(len(cells)):
-                pb = np.zeros(env.cfg.n_cells)
-                for j, c in enumerate(cells):
-                    pb[c] = p_guard if j == boost_idx else p_rem
-                yield pb
-
-
+# --- Vectorized Interference-Aware Max-Weight References for Study 3 ---
 def max_weight_cognitive(env: CognitiveLEOEnv, mode: str) -> np.ndarray:
-    """Interference-aware Max-Weight reference under oracle, hard_decision, or softmax_belief.
+    """Vectorized interference-aware Max-Weight reference (oracle, hard_decision, or softmax_belief).
 
-    - oracle / hard_decision: treats the point tier estimate as exact truth.
-    - softmax_belief: maximizes expected queue-weighted delivery minus expected outage penalty
-      over the calibrated 3-tier probability distribution (analytical risk-aware reference).
+    Evaluates all 140 candidate power vectors simultaneously in NumPy (~30x faster than Python loops).
     """
+    P = env._mw_cands  # (C, 7)
+    gain = env.gain[None, :]  # (1, 7)
+    interf = gain * (P @ env.leak.T)  # (C, 7)
+    sinr = (gain * P) / (1.0 + interf)  # (C, 7)
+    active = P > 1e-6  # (C, 7)
+    q = env.queue[None, :]  # (1, 7)
+    bw_slot = (env.cfg.bandwidth_hz / 1e6) * env.cfg.slot_s
+    outage_cost = env.cog.w_outage * env.cfg.queue_max_mbit * 0.25
+
     sens = env.current_sensing_matrix()
     true_tiers = env.current_interferer_tiers()
 
-    if mode == "oracle":
-        est_tiers = true_tiers
-        return max(
-            _candidate_power_vectors(env),
-            key=lambda p: _mw_score_point(env, p, est_tiers),
-        )
-    if mode == "hard_decision":
-        est_tiers = np.where(true_tiers >= 0, np.argmax(sens[:, :3], axis=1), -1)
-        return max(
-            _candidate_power_vectors(env),
-            key=lambda p: _mw_score_point(env, p, est_tiers),
-        )
-    # softmax_belief: exact expectation over per-cell tier beliefs
-    return max(
-        _candidate_power_vectors(env),
-        key=lambda p: _mw_score_belief(env, p, true_tiers, sens[:, :3]),
-    )
+    if mode in ("oracle", "hard_decision"):
+        est_tiers = true_tiers if mode == "oracle" else np.where(true_tiers >= 0, np.argmax(sens[:, :3], axis=1), -1)
+        pen = np.ones((1, env.cfg.n_cells), dtype=np.float64)
+        mask = est_tiers >= 0
+        pen[0, mask] = env.penalties_lin[est_tiers[mask]]
+        outage = (est_tiers[None, :] == 2) & active & (P < env.guard_power_w)
+        rates = np.where(outage, 0.0, bw_slot * np.log2(1.0 + sinr * pen))
+        delivered = np.minimum(rates, q)
+        scores = (delivered * q).sum(axis=1) - outage_cost * outage.sum(axis=1)
+        return P[int(np.argmax(scores))]
 
+    # softmax_belief: exact expectation over per-cell tier beliefs (vectorized across all C candidates)
+    present = (true_tiers >= 0)[None, :]  # (1, 7)
+    beliefs = sens[:, :3].astype(np.float64)  # (7, 3)
 
-def _mw_score_point(env: CognitiveLEOEnv, p: np.ndarray, tiers: np.ndarray) -> float:
-    rates, outage = env.rates_for_tiers(p, tiers)
-    delivered = np.minimum(rates * env.cfg.slot_s, env.queue)
-    outage_pen = env.cog.w_outage * float(outage.sum()) * env.cfg.queue_max_mbit * 0.25
-    return float(env.queue @ delivered) - outage_pen
+    # Clean cells contribution
+    clean_deliv = np.minimum(bw_slot * np.log2(1.0 + sinr), q)
+    exp_deliv = np.where(present, 0.0, clean_deliv)
+    exp_outage = np.zeros_like(P)
 
-
-def _mw_score_belief(env: CognitiveLEOEnv, p: np.ndarray, present_mask: np.ndarray, beliefs: np.ndarray) -> float:
-    interference = env.gain * (env.leak @ p)
-    sinr = env.gain * p / (1.0 + interference)
-    score = 0.0
-    for m in range(env.cfg.n_cells):
-        if p[m] <= 1e-6:
-            continue
-        if present_mask[m] < 0:
-            rate = env.cfg.bandwidth_hz * math.log2(1.0 + sinr[m]) / 1e6
-            score += env.queue[m] * min(rate * env.cfg.slot_s, env.queue[m])
+    # Interfered cells expected delivery & expected Tier-3 outage across tiers 0, 1, 2
+    for t_idx in range(3):
+        bt = beliefs[:, t_idx][None, :]  # (1, 7)
+        if t_idx == 2:
+            below_guard = active & (P < env.guard_power_w)
+            exp_outage += np.where(present & below_guard, bt, 0.0)
+            r_t = np.where(below_guard, 0.0, bw_slot * np.log2(1.0 + sinr * env.penalties_lin[t_idx]))
         else:
-            exp_deliv = 0.0
-            exp_outage = 0.0
-            for t_idx in range(3):
-                bt = float(beliefs[m, t_idx])
-                if bt <= 1e-9:
-                    continue
-                if t_idx == 2 and p[m] < env.guard_power_w:
-                    exp_outage += bt
-                else:
-                    rate = env.cfg.bandwidth_hz * math.log2(1.0 + sinr[m] * env.penalties_lin[t_idx]) / 1e6
-                    exp_deliv += bt * min(rate * env.cfg.slot_s, env.queue[m])
-            score += env.queue[m] * exp_deliv - env.cog.w_outage * exp_outage * env.cfg.queue_max_mbit * 0.25
-    return score
+            r_t = bw_slot * np.log2(1.0 + sinr * env.penalties_lin[t_idx])
+        exp_deliv += np.where(present, bt * np.minimum(r_t, q), 0.0)
+
+    scores = (exp_deliv * q).sum(axis=1) - outage_cost * exp_outage.sum(axis=1)
+    return P[int(np.argmax(scores))]
